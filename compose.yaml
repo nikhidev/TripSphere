@@ -1,0 +1,82 @@
+x-app: &app
+  build: .
+  environment: &app-env
+    DATABASE_URL: postgresql://tripsphere:${DB_PASSWORD:?Set DB_PASSWORD in .env}@db:5432/tripsphere
+    DEMO_MODE: "0"
+    ACCOUNT_PASSWORDS: ${ACCOUNT_PASSWORDS:?Set ACCOUNT_PASSWORDS in .env}
+    SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY in .env}
+    REQUEST_LOGS: "1"
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  web:
+    <<: *app
+    environment:
+      <<: *app-env
+      HOST: 0.0.0.0
+      PROCESSING_URL: http://pricing:8000
+      COOKIE_SECURE: "${COOKIE_SECURE:-0}"
+    depends_on:
+      db:
+        condition: service_healthy
+      pricing:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4318:4318"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4318/api/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+  pricing:
+    build: services/pricing
+    environment:
+      SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tripsphere
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: tripsphere
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tripsphere -d tripsphere"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - redis_data:/data
+  worker:
+    <<: *app
+    command: ["node", "server/worker.mjs"]
+    environment:
+      <<: *app-env
+      REDIS_URL: redis://redis:6379
+      SMTP_URL: smtp://mail:1025
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  mail:
+    image: axllent/mailpit:v1.30
+    ports:
+      - "127.0.0.1:8025:8025"
+volumes:
+  postgres_data:
+  redis_data:

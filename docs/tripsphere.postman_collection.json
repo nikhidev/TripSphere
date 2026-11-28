@@ -1,0 +1,189 @@
+{
+  "info": {
+    "name": "TripSphere Booking API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:4318/api/v1"
+    },
+    {
+      "key": "propertyId",
+      "value": "goa"
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "roomId",
+      "value": "goa-room"
+    }
+  ],
+  "item": [
+    {
+      "name": "Liveness",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Database readiness",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/ready"
+      }
+    },
+    {
+      "name": "HTTP counters",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/metrics"
+      }
+    },
+    {
+      "name": "Simulator configuration",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/config"
+      }
+    },
+    {
+      "name": "Create session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": \"traveler\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Read current account",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/me"
+      }
+    },
+    {
+      "name": "Rotate session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/refresh"
+      }
+    },
+    {
+      "name": "Revoke session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/logout"
+      }
+    },
+    {
+      "name": "Search available properties",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/properties?arrival=2030-06-18&departure=2030-06-20&guests=1"
+      }
+    },
+    {
+      "name": "Read available rooms",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/properties/{{propertyId}}/rooms?arrival=2030-06-18&departure=2030-06-20&guests=1"
+      }
+    },
+    {
+      "name": "Hold one room for selected dates",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/holds",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"roomId\": \"goa-room\",\n  \"arrival\": \"2030-06-18\",\n  \"departure\": \"2030-06-20\",\n  \"guests\": 1\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) pm.collectionVariables.set('bookingId', pm.response.json().data.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Submit simulated payment",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments/simulator",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"holdId\": \"{{bookingId}}\",\n  \"reference\": \"{{$guid}}\",\n  \"outcome\": \"paid\",\n  \"guestNames\": [\n    \"Demo Traveler\"\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "Read itinerary or staff reservations",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/bookings"
+      }
+    },
+    {
+      "name": "Cancel booking and record refund",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/bookings/{{bookingId}}/cancel"
+      }
+    },
+    {
+      "name": "Read staff inventory",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/inventory"
+      }
+    },
+    {
+      "name": "Pause or restore a room",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/inventory/{{roomId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"active\": false\n}"
+        }
+      }
+    }
+  ]
+}
