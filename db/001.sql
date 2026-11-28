@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS users(id text PRIMARY KEY, name text NOT NULL, role text NOT NULL CHECK(role IN ('traveler','manager','support','admin')));
+CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, user_id text NOT NULL REFERENCES users, expires timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS properties(id text PRIMARY KEY, manager_id text NOT NULL REFERENCES users, name text NOT NULL, destination text NOT NULL, description text NOT NULL, image text NOT NULL, rating integer NOT NULL);
+CREATE TABLE IF NOT EXISTS plans(id text PRIMARY KEY, name text NOT NULL, cancellation_hours int NOT NULL, late_fee_percent int NOT NULL);
+CREATE TABLE IF NOT EXISTS rooms(id text PRIMARY KEY, property_id text NOT NULL REFERENCES properties, plan_id text NOT NULL REFERENCES plans, name text NOT NULL, capacity int NOT NULL CHECK(capacity>0), nightly int NOT NULL CHECK(nightly>0), active boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS holds(id uuid PRIMARY KEY, room_id text NOT NULL REFERENCES rooms, user_id text NOT NULL REFERENCES users, arrival date NOT NULL, departure date NOT NULL CHECK(departure>arrival), guests int NOT NULL CHECK(guests>0), total int NOT NULL CHECK(total>0), expires timestamptz NOT NULL, used boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS bookings(id uuid PRIMARY KEY REFERENCES holds, status text NOT NULL CHECK(status IN ('confirmed','cancelled')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS guests(booking_id uuid NOT NULL REFERENCES bookings, ordinal int NOT NULL, name text NOT NULL, PRIMARY KEY(booking_id,ordinal));
+CREATE TABLE IF NOT EXISTS payments(hold_id uuid PRIMARY KEY REFERENCES holds, reference uuid UNIQUE NOT NULL, status text NOT NULL CHECK(status IN ('paid','declined')), refund int NOT NULL DEFAULT 0 CHECK(refund>=0));
+CREATE TABLE IF NOT EXISTS notifications(booking_id uuid NOT NULL REFERENCES bookings, kind text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), delivered_at timestamptz, PRIMARY KEY(booking_id,kind));
+CREATE INDEX IF NOT EXISTS holds_room_dates ON holds(room_id,arrival,departure);
+CREATE INDEX IF NOT EXISTS holds_owner ON holds(user_id);
