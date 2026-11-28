@@ -17,5 +17,6 @@ try {
   await page.getByRole('button',{name:'Meera Patel'}).waitFor();
   await page.getByRole('button',{name:'Staff portal'}).click();
   await page.getByRole('button',{name:'Pause availability'}).first().waitFor();
+  await page.getByText('Loading reservations…').waitFor({state:'hidden'});
   await page.screenshot({path:'output/evidence/staff-portal.png',fullPage:true});
 } finally { await browser.close(); }
