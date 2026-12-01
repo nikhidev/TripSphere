@@ -1,5 +1,6 @@
 import express from 'express';
-import { createHash,randomBytes,randomUUID,timingSafeEqual } from 'node:crypto';
+import { createHash,randomBytes,randomUUID,scrypt,timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import { z,ZodError } from 'zod';
 import { busy,cancel,createHold,nights,pay,Problem } from './db.mjs';
 import { processing } from './processing.mjs';
@@ -8,15 +9,19 @@ const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const stay=z.object({arrival:date,departure:date,guests:z.coerce.number().int().min(1).max(4)});
 const uuid=z.string().uuid();
 const account=z.enum(['traveler','guest','manager','support','admin']);
+const username=z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{2,31}$/);
+const registration=z.object({user:username,name:z.string().trim().min(1).max(80),password:z.string().min(12).max(128)});
+const derivePassword=promisify(scrypt);
+const passwordOptions={N:32768,r:8,p:3,maxmem:64*1024*1024};
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const readToken=req=>/(?:^|;\s*)trip_session=([\w-]{43})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
 
-export function createApi(db,{demo=false,passwords={},secure=false,quoteSeconds=300,processingUrl,processingKey}={}) {
+export function createApi(db,{demo=false,passwords={},secure=false,quoteSeconds=300,processingUrl,processingKey,registrationEnabled=true}={}) {
   const api=express();
   const processor=processing(processingUrl,processingKey);
   const cookie={httpOnly:true,secure,sameSite:'strict',path:'/',maxAge:43200000};
   const loginAttempts=new Map();
-  let requests=0,errors=0;
+  let requests=0,errors=0,authMinute=0,authWork=0;
   api.disable('x-powered-by');
   api.use((req,res,next)=>{
     const id=randomUUID();
@@ -60,18 +65,48 @@ export function createApi(db,{demo=false,passwords={},secure=false,quoteSeconds=
   api.get('/health',(req,res)=>send(res,{status:'ok'}));
   api.get('/ready',async (req,res)=>{await db.query('SELECT 1'); send(res,{status:'ready'});});
   api.get('/metrics',(req,res)=>res.type('text/plain').send('tripsphere_http_requests_total '+requests+'\ntripsphere_http_errors_total '+errors+'\n'));
-  api.get('/config',(req,res)=>send(res,{demo,payment:'simulator'}));
+  api.get('/config',(req,res)=>send(res,{demo,registrationEnabled,payment:'simulator'}));
+  function limitAuth(key,limit) {
+    const minute=Math.floor(Date.now()/60000);
+    if(minute!==authMinute) {
+      loginAttempts.clear();
+      authMinute=minute;
+      authWork=0;
+    }
+    const count=(loginAttempts.get(key)||0)+1;
+    if(count>limit||authWork>=120) throw new Problem(429,'Too many attempts. Try again in a minute.');
+    loginAttempts.set(key,count);
+    authWork++;
+  }
+  api.post('/auth/register',async (req,res)=>{
+    if(!registrationEnabled) throw new Problem(503,'Account registration is unavailable.');
+    const {user,name,password}=registration.parse(req.body);
+    limitAuth('registration',12);
+    const salt=randomBytes(16).toString('hex');
+    const hash=(await derivePassword(password,salt,64,passwordOptions)).toString('hex');
+    const created=await db.transaction(async tx=>{
+      const result=await tx.query("INSERT INTO users (id,name,role) VALUES ($1,$2,'traveler') ON CONFLICT DO NOTHING RETURNING id,name,role",[user,name]);
+      if(!result.rows[0]) throw new Problem(409,'That username is unavailable.');
+      await tx.query('INSERT INTO traveler_credentials (user_id,salt,password_hash) VALUES ($1,$2,$3)',[user,salt,hash]);
+      return result.rows[0];
+    });
+    await session(req,res,created);
+  });
   api.post('/auth/login',async (req,res)=>{
-    const {user,password}=z.object({user:account,password:z.string().max(128).optional()}).parse(req.body);
-    if(!demo) {
-      const minute=Math.floor(Date.now()/60000);
-      const attempt=loginAttempts.get(user);
-      const count=attempt?.minute===minute ? attempt.count+1 : 1;
-      loginAttempts.set(user,{minute,count});
-      if(count>12) throw new Problem(429,'Too many attempts. Try again in a minute.');
-      const expected=Object.hasOwn(passwords,user)?passwords[user]:undefined;
-      if(typeof expected!=='string' || expected.length<16 || !timingSafeEqual(Buffer.from(digest(expected)),Buffer.from(digest(password||''))))
-        throw new Problem(401,'Invalid account or password.');
+    const {user,password}=z.object({user:username,password:z.string().max(128).optional()}).parse(req.body);
+    const seeded=account.safeParse(user).success;
+    if(!demo||!seeded) {
+      limitAuth('login:'+user,12);
+      let verified;
+      if(seeded) {
+        const expected=Object.hasOwn(passwords,user)?passwords[user]:undefined;
+        verified=typeof expected==='string' && expected.length>=16 && timingSafeEqual(Buffer.from(digest(expected)),Buffer.from(digest(password||'')));
+      } else {
+        const record=(await db.query('SELECT salt,password_hash FROM traveler_credentials WHERE user_id=$1',[user])).rows[0];
+        const hash=await derivePassword(password||'',record?.salt||'00000000000000000000000000000000',64,passwordOptions);
+        verified=!!record && timingSafeEqual(hash,Buffer.from(record.password_hash,'hex'));
+      }
+      if(!verified) throw new Problem(401,'Invalid account or password.');
     }
     const found=(await db.query('SELECT id,name,role FROM users WHERE id=$1',[user])).rows[0];
     if(!found) throw new Problem(401,'Invalid account or password.');

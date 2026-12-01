@@ -10,6 +10,7 @@ if(demo && !['127.0.0.1','localhost','::1'].includes(host)) throw new Error('Dem
 const database=await openDatabase({url:process.env.DATABASE_URL,path:process.env.TRIPSPHERE_EPHEMERAL==='1'?undefined:'.data/tripsphere'});
 await seed(database);
 const options={demo,passwords:JSON.parse(process.env.ACCOUNT_PASSWORDS||'{}'),secure:process.env.COOKIE_SECURE==='1',
+  registrationEnabled:!!process.env.DATABASE_URL||(['127.0.0.1','localhost','::1'].includes(host)&&process.env.TRIPSPHERE_EPHEMERAL!=='1'),
   processingUrl:process.env.PROCESSING_URL,processingKey:process.env.SERVICE_KEY};
 const app=express();
 app.disable('x-powered-by');

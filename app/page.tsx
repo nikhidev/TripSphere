@@ -37,10 +37,14 @@ function Travel() {
   const [signin,setSignin]=useState(false);
   const [password,setPassword]=useState('');
   const [account,setAccount]=useState('traveler');
+  const [requestedAccountMode,setAccountMode]=useState<'personal'|'create'|'staff'|null>(null);
+  const [username,setUsername]=useState('');
+  const [displayName,setDisplayName]=useState('');
   const [message,setMessage]=useState('');
   const [working,setWorking]=useState(false);
   const user=useQuery({queryKey:['user'],queryFn:()=>api<User>('/auth/me').catch(()=>null)}).data;
-  const config=useQuery({queryKey:['config'],queryFn:()=>api<{demo:boolean}>('/config')}).data;
+  const config=useQuery({queryKey:['config'],queryFn:()=>api<{demo:boolean;registrationEnabled:boolean}>('/config')}).data;
+  const accountMode=requestedAccountMode??(config&&!config.registrationEnabled?'staff':config?.demo?'staff':'personal');
   const params=new URLSearchParams({arrival:criteria.arrival,departure:criteria.departure,guests:criteria.guests});
   const search=new URLSearchParams(params);
   search.set('destination',criteria.destination);
@@ -171,13 +175,23 @@ function Travel() {
         <button className="outline" type="submit" disabled={working} onClick={e=>{e.preventDefault();complete('declined');}}>Simulate decline</button>
       </form>
     </Modal>}
-    {signin&&<Modal title={user?'Your account':'Sign in to TripSphere'} close={()=>{setSignin(false);setMessage('');}}>
+    {signin&&<Modal title={user?'Your account':accountMode==='create'?'Create a TripSphere account':'Sign in to TripSphere'} close={()=>{setSignin(false);setMessage('');}}>
       {message&&<p className="notice" role="status">{message}</p>}
       {user&&<p>{user.name} · {user.role}</p>}
-      <form className="stack" onSubmit={e=>{e.preventDefault();void perform(async()=>{await api('/auth/login','POST',{user:account,password});setPassword('');setSignin(false);await refresh();});}}>
-        <label>Account<select value={account} onChange={e=>setAccount(e.target.value)}>{accounts.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-        {!config?.demo&&<label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>}
-        <button className="primary" disabled={working} type="submit">{user?'Switch account':'Sign in'}</button>
+      <form className="stack" onSubmit={e=>{e.preventDefault();void perform(async()=>{
+        const creating=accountMode==='create';
+        await api(creating?'/auth/register':'/auth/login','POST',{user:accountMode==='staff'?account:username,password,...(creating?{name:displayName}:{})});
+        setPassword('');setSignin(false);setAccountMode(null);await refresh();
+      });}}>
+        {accountMode==='staff'?<label>Account<select value={account} onChange={e=>setAccount(e.target.value)}>{accounts.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>:
+          <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} autoComplete="username" minLength={3} maxLength={32} required/></label>}
+        {accountMode==='create'&&<label>Name<input value={displayName} onChange={e=>setDisplayName(e.target.value)} autoComplete="name" maxLength={80} required/></label>}
+        {!(accountMode==='staff'&&config?.demo)&&<label>Password<input type="password" autoComplete={accountMode==='create'?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={accountMode==='create'?12:undefined} maxLength={128} required/></label>}
+        <button className="primary" disabled={working} type="submit">{accountMode==='create'?'Create account':user?'Switch account':'Sign in'}</button>
+        {!user&&<>
+          {config?.registrationEnabled&&<button type="button" className="outline" disabled={working} onClick={()=>{setAccountMode(accountMode==='create'?'personal':'create');setPassword('');setMessage('');}}>{accountMode==='create'?'Back to sign in':'Create an account'}</button>}
+          {accountMode!=='create'&&<button type="button" className="outline" disabled={working} onClick={()=>{setAccountMode(accountMode==='staff'?'personal':'staff');setPassword('');setMessage('');}}>{accountMode==='staff'?'Personal account sign-in':'Assigned account sign-in'}</button>}
+        </>}
         {user&&<button className="outline" type="button" disabled={working} onClick={()=>void perform(async()=>{await api('/auth/logout','POST');setSignin(false);setTab('explore');await refresh();})}>Sign out</button>}
       </form>
     </Modal>}

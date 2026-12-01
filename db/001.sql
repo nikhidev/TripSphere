@@ -1,4 +1,5 @@
 CREATE TABLE IF NOT EXISTS users(id text PRIMARY KEY, name text NOT NULL, role text NOT NULL CHECK(role IN ('traveler','manager','support','admin')));
+CREATE TABLE IF NOT EXISTS traveler_credentials(user_id text PRIMARY KEY REFERENCES users ON DELETE CASCADE, salt text NOT NULL, password_hash text NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, user_id text NOT NULL REFERENCES users, expires timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS properties(id text PRIMARY KEY, manager_id text NOT NULL REFERENCES users, name text NOT NULL, destination text NOT NULL, description text NOT NULL, image text NOT NULL, rating integer NOT NULL);
 CREATE TABLE IF NOT EXISTS plans(id text PRIMARY KEY, name text NOT NULL, cancellation_hours int NOT NULL, late_fee_percent int NOT NULL);
